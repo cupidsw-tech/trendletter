@@ -37,3 +37,5 @@ SESSION_LOG.md
 
 # build artifacts
 frontend/tsconfig.tsbuildinfo
+
+.vercel
