@@ -20,6 +20,24 @@ NOISE_KEYWORDS = (
     "광고문의", "제휴문의", "단가표", "광고상품", "회사소개", "서비스소개",
 )
 
+# 크롤 불가 사이트(아이보스=Cloudflare 봇차단)는 크롤 대신 매일 '고정 링크'만 안내한다.
+# 내용은 매일 동일 — 사용자가 직접 클릭해서 확인. (name, url) 목록.
+LINK_ONLY_SOURCES = (
+    ("아이보스 마케팅 자료실", "https://www.i-boss.co.kr/ab-3207"),
+    ("아이보스 마케팅 뉴스", "https://www.i-boss.co.kr/ab-7214"),
+)
+
+
+def _link_only_block() -> str:
+    """매일 동일하게 붙는 '바로가기 링크'만 있는 블록(크롤 불가 사이트용)."""
+    if not LINK_ONLY_SOURCES:
+        return ""
+    e = html.escape
+    lines = ["\n🔗 <b>직접 확인 (크롤 미지원 · 매일 동일)</b>"]
+    for name, url in LINK_ONLY_SOURCES:
+        lines.append(f'• <a href="{e(url)}">{e(name)}</a>')
+    return "\n".join(lines)
+
 
 def _cuid() -> str:
     return str(uuid.uuid4()).replace("-", "")[:25]
@@ -85,8 +103,11 @@ def deliver_combined(db: Session, user: User, blocks: list):
     if user.deliver_telegram and user.telegram_chat_id:
         header = f"📰 <b>트렌드레터</b> · {today}\n━━━━━━━━━━━━━━━━━━"
         chunks, cur = [], header
-        for site_name, articles in blocks:
-            bs = _block_html(site_name, articles)
+        rendered = [_block_html(site_name, articles) for site_name, articles in blocks]
+        link_block = _link_only_block()  # 아이보스 등 크롤 불가 사이트 고정 링크(매일 동일)
+        if link_block:
+            rendered.append(link_block)
+        for bs in rendered:
             if len(cur) + len(bs) + 2 > CHUNK_LIMIT:
                 chunks.append(cur)
                 cur = bs.lstrip("\n")
