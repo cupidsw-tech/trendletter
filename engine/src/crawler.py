@@ -137,7 +137,7 @@ def _crawl_daum_cafe(url: str) -> list[Article]:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=30000)
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(3000)
 
             # iframe 내부에서 게시글 목록 추출
@@ -193,7 +193,7 @@ def _crawl_playd(url: str) -> list[Article]:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=30000)
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(3000)
 
             for a in page.query_selector_all("a"):
@@ -238,7 +238,7 @@ def _fetch_playd_pdf(article: Article) -> Article:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            page.goto(article.url, wait_until="networkidle", timeout=30000)
+            page.goto(article.url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
 
             # 본문 추출
@@ -395,7 +395,7 @@ def _crawl_iboss(url: str) -> list[Article]:
             page = context.new_page()
             page.add_init_script('Object.defineProperty(navigator, "webdriver", {get: () => undefined})')
 
-            page.goto(url, wait_until="networkidle", timeout=30000)
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(3000)
 
             # 아이보스는 게시판 레이아웃을 자주 바꾼다(테이블→카드그리드→resource-item ...).
@@ -476,12 +476,12 @@ def _fetch_iboss_detail(article: Article) -> Article:
             browser, ctx, page = _make_stealth_context(p)
 
             # 로그인
-            page.goto("https://www.i-boss.co.kr/ab-login", wait_until="networkidle", timeout=30000)
+            page.goto("https://www.i-boss.co.kr/ab-login", wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
             _naver_login_popup(ctx, page)
 
             # 상세 페이지
-            page.goto(article.url, wait_until="networkidle", timeout=30000)
+            page.goto(article.url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
 
             # 본문
@@ -529,7 +529,7 @@ def _crawl_openads(url: str) -> list[Article]:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=30000)
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(3000)
 
             for a in page.query_selector_all("a"):
@@ -564,7 +564,7 @@ def _fetch_openads_detail(article: Article) -> Article:
             browser, ctx, page = _make_stealth_context(p)
 
             # 상세 페이지 (로그인 없이 바로 접근)
-            page.goto(article.url, wait_until="networkidle", timeout=30000)
+            page.goto(article.url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(2000)
 
             # 본문

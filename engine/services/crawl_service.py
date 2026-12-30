@@ -3,6 +3,7 @@ import hashlib
 import logging
 import os
 import sys
+import threading
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 # 엔진 루트를 path에 추가
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+from core.database import SessionLocal
 from core.models import Article, Source, User, DeliveryLog
 from src.crawler import crawl_site, fetch_detail, Article as CrawlArticle
 from src.summarizer import summarize
@@ -23,6 +25,10 @@ logger = logging.getLogger("trend-letter")
 MAX_PER_SITE = 3            # 사이트당 최대 3건 (최근 글 위주)
 MAX_UNDATED_PER_SITE = 1   # 날짜 불명은 사이트당 1건
 RECENT_DAYS = 7            # "최근 글" 기준 일수 (중복제거가 있어 넓혀도 도배 안 됨)
+
+# 소스당 하드 타임아웃(초). 한 소스가 멈춰도(예: 특정 사이트 네트워크 행)
+# 이 시간이 지나면 건너뛰고 나머지 소스로 진행 → 정시 발송 보장.
+SOURCE_TIMEOUT = int(os.getenv("SOURCE_TIMEOUT", "120"))
 
 # 영업/안내성 항목 제외 키워드 (제목·파일명 대상)
 NOISE_KEYWORDS = (
@@ -83,6 +89,48 @@ def _cuid() -> str:
     return str(uuid.uuid4()).replace("-", "")[:25]
 
 
+def _crawl_source_isolated(src_info: dict) -> list[Article]:
+    """단일 소스를 '자체 DB 세션'으로 크롤 (타임아웃 격리용).
+
+    데몬 스레드에서 돌다 타임아웃되면 이 함수(및 세션)는 뒤늦게 홀로 끝나고,
+    메인 스레드의 db 세션은 건드리지 않는다. 반환 Article은 발송 단계에서
+    쓰는 속성/관계를 세션 종료 전에 모두 로드해 detach(expunge)한다.
+    """
+    db = SessionLocal()
+    try:
+        arts = _crawl_single_source(db, src_info)
+        for a in arts:
+            # deliver_combined에서 접근하는 속성/관계 미리 로드 (detach 후 lazy-load 방지)
+            _ = (a.id, a.title, a.url, a.summary, a.pdf_urls, a.date)
+            if a.source is not None:
+                _ = (a.source.category, a.source.name)
+            db.expunge(a)
+        return arts
+    finally:
+        db.close()
+
+
+def _run_with_timeout(fn, args, timeout):
+    """fn(*args)를 데몬 스레드로 돌리고 timeout 초 안에 결과 반환.
+    초과 시 TimeoutError, 내부 예외는 그대로 재발생."""
+    box = {}
+
+    def target():
+        try:
+            box["value"] = fn(*args)
+        except Exception as e:  # noqa: BLE001
+            box["error"] = e
+
+    t = threading.Thread(target=target, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError(f"{timeout}s 초과")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value", [])
+
+
 def run_batch_crawl(db: Session, user_id: str, sources: list[dict]) -> dict:
     """사용자의 모든 소스를 크롤링 → 요약 → 저장 → 발송."""
     user = db.query(User).filter(User.id == user_id).first()
@@ -95,17 +143,25 @@ def run_batch_crawl(db: Session, user_id: str, sources: list[dict]) -> dict:
     except Exception as e:
         logger.error(f"오늘의 다짐 발송 실패: {e}")
 
-    stats = {"new_articles": 0, "new_pdfs": 0, "failed": 0}
+    stats = {"new_articles": 0, "new_pdfs": 0, "failed": 0, "timeout": 0}
     blocks = []  # 모든 소스를 모아 한 번에 통합 발송
 
     for src_info in sources:
+        name = src_info.get("name", "")
         try:
-            new_articles = _crawl_single_source(db, src_info)
+            # 소스별 하드 타임아웃: 한 소스가 멈춰도 전체 발송이 막히지 않게 격리
+            new_articles = _run_with_timeout(
+                _crawl_source_isolated, (src_info,), SOURCE_TIMEOUT
+            )
             stats["new_articles"] += len(new_articles)
             if new_articles:
-                blocks.append((src_info.get("name", ""), new_articles))
+                blocks.append((name, new_articles))
+        except TimeoutError:
+            logger.error(f"소스 타임아웃({SOURCE_TIMEOUT}s) 건너뜀: {name}")
+            stats["timeout"] += 1
+            stats["failed"] += 1
         except Exception as e:
-            logger.error(f"소스 크롤링 실패 ({src_info.get('name')}): {e}")
+            logger.error(f"소스 크롤링 실패 ({name}): {e}")
             stats["failed"] += 1
 
     # 신규 글이 있을 때만 하나의 메시지로 취합 발송 (웹 로그 + 텔레그램 1~2개)
