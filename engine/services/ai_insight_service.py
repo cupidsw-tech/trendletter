@@ -38,7 +38,7 @@ HEADERS = {
 FEED_TIMEOUT = 15          # 피드 1개당 네트워크 타임아웃(초)
 WINDOW_HOURS = 24          # 수집 시간창
 MAX_PER_FEED = 5           # 피드당 최대 수집
-MAX_HEADLINES = 22         # GPT에 넘기는 총 헤드라인 수
+MAX_HEADLINES = 28         # GPT에 넘기는 총 헤드라인 수
 MAX_LINKS = 8              # 메시지 하단 '더 읽기' 링크 수
 
 
@@ -60,6 +60,9 @@ AI_FEEDS = [
     ("제미나이(구글)", _gnews("Google Gemini")),
     ("클로드(Anthropic)", _gnews("Anthropic Claude")),
     ("메타 AI", _gnews("Meta AI OR Llama")),
+    # 기타 AI 툴(그록·퍼플렉시티·피클·Suno·Mistral 등) — 2개로 나눠 담아 한쪽이 독식 않게
+    ("기타 AI 툴", _gnews("Grok OR xAI OR Perplexity OR Pickle OR 피클")),
+    ("기타 AI 툴", _gnews("Suno OR Mistral OR Midjourney OR Runway OR Pika")),
     ("AI 전반", _gnews("AI 인공지능 생성형")),
 ]
 
@@ -144,12 +147,13 @@ def _build_digest(items: list[dict]) -> str | None:
     system = (
         "당신은 AI 업계를 매일 브리핑하는 애널리스트입니다.\n"
         "입력은 최근 24시간 AI 관련 헤드라인 목록입니다(챗GPT/OpenAI, 제미나이/Google, "
-        "클로드/Anthropic, 메타 등).\n"
+        "클로드/Anthropic, 메타, 그리고 그록·퍼플렉시티·피클·Suno 등 '기타 AI 툴').\n"
         "아침에 빠르게 읽고 'AI 공부'에 쓰는 다이제스트를 작성하세요.\n"
         "규칙:\n"
         "1) 제일 위에 '오늘의 한 줄' 1문장 (가장 중요한 변화).\n"
-        "2) 회사/모델별로 묶어 핵심만 불릿으로. 실제 변화·신기능·출시·가격·벤치마크 위주, "
-        "홍보/루머/주가 잡음은 과감히 생략.\n"
+        "2) 회사/모델별로 묶어 핵심만 불릿으로. 주요 AI 다음에 '기타 AI 툴' 그룹으로 "
+        "그록·퍼플렉시티·피클 등 이슈가 있으면 묶어 주세요. 실제 변화·신기능·출시·가격·"
+        "벤치마크 위주, 홍보/루머/주가 잡음은 과감히 생략.\n"
         "3) 새로 배울 거리(신기술·용어)가 있으면 '📌 공부 포인트'로 1~3개.\n"
         "4) 전체 12줄 이내, 간결한 한국어. 링크·번호 매기지 말 것(링크는 따로 붙음).\n"
         "5) 헤드라인에 의미있는 내용이 거의 없으면 솔직히 '오늘은 큰 변화 없음'이라고 쓰세요."
@@ -173,14 +177,23 @@ def _build_digest(items: list[dict]) -> str | None:
         return None
 
 
+def _etext(s: str) -> str:
+    """텔레그램 HTML '본문 텍스트'용 이스케이프.
+
+    텔레그램 HTML은 &lt; &gt; &amp; &quot; 만 지원하고 &#x27;(작은따옴표) 같은
+    숫자 엔티티는 해석하지 못해 화면에 그대로 보인다. 따라서 따옴표는
+    이스케이프하지 않는다(본문 텍스트에선 &,<,>만 escape하면 충분).
+    """
+    return html.escape(s or "", quote=False)
+
+
 def _render_message(digest: str | None, items: list[dict]) -> str:
     """텔레그램 HTML 메시지 조립: 헤더 + 다이제스트 + 더 읽기 링크."""
-    e = html.escape
     today = datetime.now().strftime("%Y.%m.%d")
     out = [f"🤖 <b>AI 인사이트</b> · {today}", "━━━━━━━━━━━━━━━━━━"]
 
     if digest:
-        out.append(e(digest))
+        out.append(_etext(digest))
     else:
         # GPT 없을 때 폴백: 라벨별 헤드라인 그대로
         out.append("<i>(요약 미생성 — 오늘의 AI 헤드라인)</i>")
@@ -188,14 +201,15 @@ def _render_message(digest: str | None, items: list[dict]) -> str:
         for it in items:
             if it["label"] != cur_label:
                 cur_label = it["label"]
-                out.append(f"\n<b>{e(cur_label)}</b>")
-            out.append(f"• {e(it['title'])}")
+                out.append(f"\n<b>{_etext(cur_label)}</b>")
+            out.append(f"• {_etext(it['title'])}")
 
     if items:
         out.append("\n🔗 <b>더 읽기 (원문)</b>")
         for it in items[:MAX_LINKS]:
-            src = f" · {e(it['source'])}" if it.get("source") else ""
-            out.append(f'• <a href="{e(it["url"])}">{e(it["title"])}</a>{src}')
+            src = f" · {_etext(it['source'])}" if it.get("source") else ""
+            # href 속성값은 따옴표 이스케이프 유지(quote=True)
+            out.append(f'• <a href="{html.escape(it["url"])}">{_etext(it["title"])}</a>{src}')
 
     return "\n".join(out)
 
