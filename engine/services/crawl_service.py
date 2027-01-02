@@ -143,6 +143,13 @@ def run_batch_crawl(db: Session, user_id: str, sources: list[dict]) -> dict:
     except Exception as e:
         logger.error(f"오늘의 다짐 발송 실패: {e}")
 
+    # 'AI 인사이트'도 트렌드 요약과 별개로 매일 1회(주요 AI 24h 변화/뉴스 요약)
+    try:
+        from services.ai_insight_service import deliver_ai_insight
+        deliver_ai_insight(db, user)
+    except Exception as e:
+        logger.error(f"AI 인사이트 발송 실패: {e}")
+
     stats = {"new_articles": 0, "new_pdfs": 0, "failed": 0, "timeout": 0}
     blocks = []  # 모든 소스를 모아 한 번에 통합 발송
 

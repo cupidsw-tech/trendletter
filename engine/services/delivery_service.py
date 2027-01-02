@@ -21,21 +21,25 @@ NOISE_KEYWORDS = (
 )
 
 # 크롤 불가 사이트(아이보스=Cloudflare 봇차단)는 크롤 대신 매일 '고정 링크'만 안내한다.
-# 내용은 매일 동일 — 사용자가 직접 클릭해서 확인. (name, url) 목록.
+# 내용은 매일 동일 — 사용자가 직접 클릭해서 확인. (아이콘, name, url) 목록.
 LINK_ONLY_SOURCES = (
-    ("아이보스 마케팅 자료실", "https://www.i-boss.co.kr/ab-3207"),
-    ("아이보스 마케팅 뉴스", "https://www.i-boss.co.kr/ab-7214"),
+    ("📰", "아이보스 데일리뉴스", "https://www.i-boss.co.kr/ab-7214"),
+    ("📂", "아이보스 자료실(PDF)", "https://www.i-boss.co.kr/ab-3207"),
 )
 
 
 def _link_only_block() -> str:
-    """매일 동일하게 붙는 '바로가기 링크'만 있는 블록(크롤 불가 사이트용)."""
+    """매일 동일하게 붙는 '바로가기 링크'만 있는 블록(크롤 불가 사이트용).
+
+    클릭 링크 + 생(raw) URL을 함께 붙여 어떤 클라이언트에서도 바로 열리게 한다.
+    """
     if not LINK_ONLY_SOURCES:
         return ""
     e = html.escape
-    lines = ["\n🔗 <b>직접 확인 (크롤 미지원 · 매일 동일)</b>"]
-    for name, url in LINK_ONLY_SOURCES:
-        lines.append(f'• <a href="{e(url)}">{e(name)}</a>')
+    lines = ["\n🔖 <b>아이보스 — 눌러서 직접 보기</b>"]
+    for icon, name, url in LINK_ONLY_SOURCES:
+        lines.append(f'{icon} <a href="{e(url)}">{e(name)}</a>')
+        lines.append(e(url))
     return "\n".join(lines)
 
 
